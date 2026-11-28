@@ -1504,7 +1504,8 @@ private struct ChecksumMeter: View {
 
     var body: some View {
         let amount = language.format("Проверено %@ из %@", language.fileSize(progress.checked), language.fileSize(progress.total))
-        let percent = progress.fraction.formatted(.percent.precision(.fractionLength(1)).locale(language.locale))
+        let displayedFraction = (progress.fraction * 1000).rounded(.down) / 1000
+        let percent = displayedFraction.formatted(.percent.precision(.fractionLength(1)).locale(language.locale))
         let remaining = language.format("Осталось проверить %@", language.fileSize(progress.remaining))
         VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: Layout.gap) {
