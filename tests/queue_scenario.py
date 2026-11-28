@@ -46,7 +46,11 @@ def preview(models, *args, **kwargs):
         wait_for('continue-edit')
     return real_preview(models, *args, **kwargs)
 def download(m, *args):
-    if m['key'] in ('101', '102'):
+    if mode == 'verification':
+        folder = core['model_folder'](m, args[0])
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder/'test.gguf').write_text('fixture')
+    elif m['key'] in ('101', '102'):
         (disk/('transfer-'+m['key'])).touch()
         wait_for('finish-'+m['key'])
     return real_download(m, *args)
@@ -90,6 +94,20 @@ worker["main"]()
         event('ready')
         send('start')
         q = event('queue')
+        if mode == 'verification':
+            checks = []
+            while True:
+                result = event('progress', 'complete')
+                if result['event'] == 'complete':
+                    break
+                if 'verification' in result:
+                    assert result['phase'] == 'verify' and result['file'] == 'test.gguf', result
+                    assert result['done'] == result['queueDone'] == 7, result
+                    checks.append((result['verification']['checked'], result['verification']['total']))
+            assert checks == [(0, 7), (7, 7)], (checks, trace)
+            assert json.loads((root/'.download-queue.json').read_text()) == []
+            print('PASS', mode)
+            sys.exit(0)
         if mode == 'row-controls':
             assert q['pending'] == ['102', '101'], q
             wait_for('transfer-102')

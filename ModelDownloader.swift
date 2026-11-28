@@ -178,6 +178,13 @@ func eta(_ bytes: Double, _ speed: Double, _ language: AppLanguage) -> String {
     if seconds >= 3600 { return language.format("%d ч %02d мин",seconds/3600,(seconds/60)%60) }
     return language.format("%d мин %02d с",seconds/60,seconds%60)
 }
+
+struct ChecksumProgress {
+    let checked, total, speed: Double
+    var remaining: Double { total - checked }
+    var fraction: Double { checked / total }
+}
+
 class Downloads: ObservableObject {
     @Published var language = AppLanguage(rawValue: UserDefaults.standard.string(forKey: "interfaceLanguage") ?? "") ?? .en {
         didSet {
@@ -204,6 +211,7 @@ class Downloads: ObservableObject {
     private var savedModels = [Model]()
     @Published private(set) var savedBytes = [String:Int64]()
     @Published private(set) var progressKey: String?
+    @Published private(set) var verification: ChecksumProgress?
     private var progressRequest = UUID()
     private var receivedQueue = false
     var queueKeys: [String] {
@@ -1273,6 +1281,7 @@ class Downloads: ObservableObject {
     }
     func resetMeters() {
         progressKey = nil
+        verification = nil
         current = "Текущая модель"; file = ""; done = 0; total = 0; queueDone = 0; queueTotal = 0; speed = 0
     }
     func toggle(_ key: String) {
@@ -1407,6 +1416,7 @@ class Downloads: ObservableObject {
         case "reconnect":
             guard stage != "stopping" else { return }
             speed = 0
+            verification = nil
             file = e["file"] as? String ?? ""
             status = language.format("Ожидание связи · автоповтор через %lld с", Int(n("delay")))
         case "progress":
@@ -1414,6 +1424,13 @@ class Downloads: ObservableObject {
             progressKey = e["key"] as? String
             current = e["model"] as? String ?? ""; file = e["file"] as? String ?? ""
             done = n("done"); total = n("total"); queueDone = n("queueDone") + completedOffset; queueTotal = n("queueTotal") + completedOffset; speed = n("speed")
+            if let check = e["verification"] as? [String: NSNumber],
+               let size = check["total"]?.doubleValue, size > 0,
+               let checked = check["checked"]?.doubleValue, (0...size).contains(checked) {
+                verification = ChecksumProgress(checked: checked, total: size, speed: check["speed"]?.doubleValue ?? 0)
+            } else {
+                verification = nil
+            }
             status = ["network":"Скачивание","verify":"Проверка контрольной суммы","assemble":"Сборка и проверка GGUF","prepare":"Подготовка модели"][e["phase"] as? String ?? ""] ?? ""
         case "complete": stage = "complete"; status = "Очередь завершена"; queueDone = queueTotal; file = ""; sessionIDs = []
         case "pausing": stage = "stopping"; status = "Остановка…"; editNotice = ""; speed = 0
@@ -1481,6 +1498,32 @@ struct Meter: View {
     }
 }
 
+private struct ChecksumMeter: View {
+    let language: AppLanguage
+    let progress: ChecksumProgress
+
+    var body: some View {
+        let amount = language.format("Проверено %@ из %@", language.fileSize(progress.checked), language.fileSize(progress.total))
+        let percent = progress.fraction.formatted(.percent.precision(.fractionLength(1)).locale(language.locale))
+        let remaining = language.format("Осталось проверить %@", language.fileSize(progress.remaining))
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: Layout.gap) {
+                Text(amount)
+                Spacer(minLength: 0)
+                Text(percent).fontWeight(.semibold).fixedSize()
+            }
+            ProgressView(value: progress.fraction)
+                .accessibilityLabel(language.text("Прогресс проверки файла"))
+            if progress.speed > 0 && progress.remaining > 0 {
+                Text(remaining + " · ≈ " + eta(progress.remaining, progress.speed, language))
+            } else {
+                Text(remaining)
+            }
+        }
+        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+    }
+}
+
 struct DownloadsList: View {
     @ObservedObject var app: Downloads
 
@@ -1511,6 +1554,9 @@ struct DownloadsList: View {
                 if group != .queued, let bytes, total > 0 {
                     ProgressView(value: Double(min(bytes, total)), total: Double(total))
                         .accessibilityLabel(app.language.text(model?.name ?? key))
+                }
+                if group == .active, measured, app.stage == "running", let verification = app.verification {
+                    ChecksumMeter(language: app.language, progress: verification).padding(.top, 4)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading)
             if group == .active || group == .paused {

@@ -6,6 +6,7 @@ import ctypes
 import errno
 import fcntl
 import fnmatch
+import functools
 import hashlib
 import json
 import os
@@ -175,7 +176,23 @@ def choose_disk():
     return p
 
 
-def verify(path, spec):
+def checksum_updates(size, progress):
+    last_update = float('-inf')
+
+    def report(checked):
+        nonlocal last_update
+        if checked >= size:
+            return
+        now = time.monotonic()
+        if now - last_update >= 0.5:
+            progress(checked, size)
+            last_update = now
+
+    report(0)
+    return report
+
+
+def verify(path, spec, progress=None):
     if path.stat().st_size != spec['size']:
         raise ValueError(message('Размер {0} отличается от ожидаемого').format(path))
     if 'lfs' in spec:
@@ -183,11 +200,18 @@ def verify(path, spec):
     else:
         digest, expected = hashlib.sha1(), spec['blobId']
         digest.update(f"blob {spec['size']}\0".encode())
+    report = checksum_updates(spec['size'], progress) if progress else None
+    checked = 0
     with path.open('rb') as stream:
         for chunk in iter(lambda: stream.read(4*1024*1024), b''):
             digest.update(chunk)
+            if report:
+                checked += len(chunk)
+                report(checked)
     if digest.hexdigest() != expected:
         raise ValueError(message('Контрольная сумма отличается. Переместите повреждённый файл и повторите: {0}').format(path))
+    if progress:
+        progress(spec['size'], spec['size'])
 
 
 def partial(path):
@@ -201,12 +225,12 @@ def stat_if_present(path):
         return None
 
 
-def transfer(path, spec, url, progress=None):
+def transfer(path, spec, url, progress=None, verification=None):
     if path.exists():
         if progress:
             progress("verify", 0)
         try:
-            verify(path, spec)
+            verify(path, spec, verification)
         except ValueError:
             saved = path.with_name(path.name + '.damaged-' + str(time.time_ns()))
             path.rename(saved)
@@ -218,7 +242,7 @@ def transfer(path, spec, url, progress=None):
     if "inline" in spec:
         existing = tmp.stat().st_size if tmp.exists() else 0
         tmp.write_bytes(spec["inline"].encode())
-        verify(tmp, spec)
+        verify(tmp, spec, verification)
         tmp.replace(path)
         if progress:
             progress("network", spec["size"] - existing)
@@ -264,7 +288,7 @@ def transfer(path, spec, url, progress=None):
     if progress:
         progress("verify", 0)
     try:
-        verify(tmp, spec)
+        verify(tmp, spec, verification)
     except ValueError:
         saved = tmp.with_name(tmp.name + '.damaged-' + str(time.time_ns()))
         tmp.rename(saved)
@@ -321,9 +345,12 @@ def require_space(folder, needed):
         raise ValueError(message('В {0} свободно {1:.3f} ГБ, требуется {2:.3f} ГБ').format(folder, free / 1e9, needed / 1e9))
 
 
-def verify_assembled(path, parts):
-    if path.stat().st_size != sum(f['size'] for f in parts):
+def verify_assembled(path, parts, progress=None):
+    size = sum(f['size'] for f in parts)
+    if path.stat().st_size != size:
         raise ValueError(message('Неверный размер собранной модели: {0}').format(path))
+    report = checksum_updates(size, progress) if progress else None
+    checked = 0
     with path.open('rb') as stream:
         for f in parts:
             if 'lfs' in f:
@@ -338,13 +365,19 @@ def verify_assembled(path, parts):
                     raise ValueError(message('Обрыв файла: {0}').format(path))
                 digest.update(chunk)
                 left -= len(chunk)
+                if report:
+                    checked += len(chunk)
+                    report(checked)
             if digest.hexdigest() != expected:
                 raise ValueError(message('В {0} повреждён участок {1}. Переместите повреждённый файл и повторите.').format(path, f['rfilename']))
+    if progress:
+        progress(size, size)
 
 
-def assemble_mimo(target, parts):
+def assemble_mimo(target, parts, verification=None):
+    verify_target = functools.partial(verification, target.name) if verification else None
     if target.exists():
-        verify_assembled(target, parts)
+        verify_assembled(target, parts, verify_target)
     else:
         work = target.with_name(target.name + '.assembling')
         total = sum(f['size'] for f in parts)
@@ -366,14 +399,15 @@ def assemble_mimo(target, parts):
             dest.flush()
             os.fsync(dest.fileno())
         print(message('Проверка участков итогового GGUF…'), flush=True)
-        verify_assembled(work, parts)
+        verify_assembled(work, parts, verify_target)
         work.replace(target)
     # Each removed part can now be recovered byte-for-byte from the verified GGUF.
     for f in parts:
         part = target.parent / Path(f['rfilename']).name
         if part.is_file() and part.stat().st_size == f['size']:
             # Existing files may also have been placed here manually.
-            verify(part, f)
+            verify_part = functools.partial(verification, f['rfilename']) if verification else None
+            verify(part, f, verify_part)
             part.unlink()
     print(message('Модель собрана и проверена: {0}').format(target), flush=True)
 
@@ -675,7 +709,7 @@ def clone_or_copy(source, target, mode):
     shutil.copyfile(source, target)
 
 
-def restore_local_files(model, folder, files, reusable, mode, on_progress):
+def restore_local_files(model, folder, files, reusable, mode, on_progress, on_verification=None):
     done = model['size'] - space_for_model(model, folder, files, reusable)[0]
     device = folder.stat().st_dev
     artifacts = package_artifacts(files, model)
@@ -690,13 +724,14 @@ def restore_local_files(model, folder, files, reusable, mode, on_progress):
         tmp.unlink(missing_ok=True)
         try:
             if on_progress:
-                on_progress(model, done, 'verify', name)
+                on_progress(model, done, 'prepare', name)
             clone_or_copy(source, tmp, local_file_mode(mode, source, device))
             parts = artifacts[name]
+            verification = functools.partial(on_verification, model, done, name) if on_verification else None
             if len(parts) == 1 and name == parts[0]['rfilename']:
-                verify(tmp, parts[0])
+                verify(tmp, parts[0], verification)
             else:
-                verify_assembled(tmp, parts)
+                verify_assembled(tmp, parts, verification)
             tmp.replace(target)
             restored[name] = file_stamp(target)
             partial(target).unlink(missing_ok=True)
@@ -837,7 +872,7 @@ def preview_queue(pending, disk, on_row=None, output=print):
     return peak <= free
 
 
-def download(m, disk, on_progress=None):
+def download(m, disk, on_progress=None, on_verification=None):
     folder = model_folder(m, disk)
     folder.mkdir(parents=True, exist_ok=True)
     with contained(folder, folder / '.download.lock').open('a') as lock:
@@ -845,7 +880,7 @@ def download(m, disk, on_progress=None):
         files = model_files(m, folder, cache=True)
         local = reusable_files(m, disk, folder, files, peer_packages(m, disk, folder))
         mode = volume_copy_mode(folder) if local else 'copy'
-        restored = restore_local_files(m, folder, files, local, mode, on_progress)
+        restored = restore_local_files(m, folder, files, local, mode, on_progress, on_verification)
         stamps = dict(restored)
         remaining, merge, _ = space_for_model(m, folder, files)
         require_space(folder, remaining + merge)
@@ -870,16 +905,20 @@ def download(m, disk, on_progress=None):
                     if phase == 'network':
                         gained = delta
                     on_progress(m, done + gained, phase, f['rfilename'])
-                transfer(path, f, f.get('url', url), report)
+                def verification(checked, size):
+                    on_verification(m, done + gained, f['rfilename'], checked, size)
+                transfer(path, f, f.get('url', url), report, verification if on_verification else None)
                 done += gained
             else:
-                transfer(path, f, f.get('url', url))
+                verification = functools.partial(on_verification, m, done, f['rfilename']) if on_verification else None
+                transfer(path, f, f.get('url', url), verification=verification)
             stamps[f['rfilename']] = file_stamp(path)
         for base, parts in groups.items():
             target = folder / base
             if on_progress:
                 on_progress(m, done, "assemble", target.name)
-            assemble_mimo(target, parts)
+            verification = functools.partial(on_verification, m, done) if on_verification else None
+            assemble_mimo(target, parts, verification)
             stamps[base] = file_stamp(target)
             for f in parts:
                 stamps.pop(f['rfilename'], None)

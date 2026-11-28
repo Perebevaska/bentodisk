@@ -271,8 +271,27 @@ class StorageTests(TestCase):
             self.assertEqual(json.loads(state.read_text()),[])
 
     def test_batch_at_transfer_boundaries(self):
-        for scenario in ('steady', 'transition', 'last', 'space', 'row-controls'):
+        for scenario in ('steady', 'transition', 'last', 'space', 'row-controls', 'verification'):
             with self.subTest(scenario=scenario):
                 job = subprocess.run([sys.executable,str(Path(__file__).with_name('queue_scenario.py')),scenario],
                                      text=True,capture_output=True,timeout=15)
                 self.assertEqual(job.returncode,0,job.stdout+job.stderr)
+
+    def test_checksum_progress_reports_intermediate_bytes_and_only_completes_on_match(self):
+        chunk_size = 4 * 1024 * 1024
+        content = 'a' * chunk_size + 'b'
+        file = spec('test.gguf', content)
+        total = file['size']
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'test.gguf'
+            path.write_text(content)
+            events = []
+            with mock.patch('time.monotonic', side_effect=[1, 1.5]):
+                core['verify'](path, file, lambda checked, size: events.append((checked, size)))
+            self.assertEqual(events, [(0, total), (chunk_size, total), (total, total)])
+
+            events.clear()
+            damaged = dict(file, lfs={'sha256': '0' * 64})
+            with mock.patch('time.monotonic', side_effect=[1, 1.5]), self.assertRaises(ValueError):
+                core['verify'](path, damaged, lambda checked, size: events.append((checked, size)))
+            self.assertEqual(events, [(0, total), (chunk_size, total)])

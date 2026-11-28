@@ -1458,27 +1458,35 @@ def main():
         announce()
         threading.Thread(target=listen, daemon=True).start()
         samples = collections.deque()
-        last_file = None
-        def progress(m, done, phase, name):
-            nonlocal last_file
+        last_operation = None
+        def progress(m, done, phase, name, verification=None):
+            nonlocal last_operation
             stamp = time.monotonic()
-            file_id = (m["key"], name)
-            if phase != "network" or last_file != file_id:
+            operation = (m["key"], name, phase)
+            measured = verification[0] if verification else done
+            if operation != last_operation or (samples and measured < samples[-1][1]):
                 samples.clear()
-            last_file = file_id
+            last_operation = operation
             speed = 0
-            if phase == "network":
-                samples.append((stamp, done))
+            if phase == "network" or verification:
+                samples.append((stamp, measured))
                 while len(samples) > 2 and samples[1][0] <= stamp - 6:
                     samples.popleft()
                 dt = stamp - samples[0][0]
                 if dt >= 0.1:
-                    speed = max(0, (done - samples[0][1]) / dt)
+                    speed = max(0, (measured - samples[0][1]) / dt)
+            details = {}
+            if verification:
+                checked, size = verification
+                details["verification"] = dict(checked=checked, total=size, speed=speed)
             with lock:
                 counts[m["key"]] = done
                 emit("progress", key=m["key"], model=m["name"], file=name, phase=phase,
                  done=done, total=m["size"], queueDone=sum(counts.values()),
-                 queueTotal=total, speed=speed)
+                 queueTotal=total, speed=speed if phase == "network" else 0, **details)
+
+        def verification_progress(m, done, name, checked, size):
+            progress(m, done, "verify", name, (checked, size))
         while True:
             with lock:
                 lock.wait_for(lambda: pending or not appending)
@@ -1488,7 +1496,7 @@ def main():
                 if not m.get("downloadStarted"):
                     m = pending[0] = dict(m, downloadStarted=True)
                     core["save_json"](state, pending)
-            core["download"](m, disk, progress)
+            core["download"](m, disk, progress, verification_progress)
             with lock:
                 core["save_json"](state, pending[1:])
                 pending.pop(0)
