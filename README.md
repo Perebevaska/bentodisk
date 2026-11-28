@@ -6,11 +6,11 @@
 
 BentoDisk searches Hugging Face, ModelScope, LM Studio, and Ollama Library from one window. Compare model variants, see which files are already on your Mac or external drives, and download the rest to the drive you choose.
 
-[**Download BentoDisk 1.2.1 for macOS (.dmg)**](https://github.com/Perebevaska/bentodisk/releases/download/v1.2.1/BentoDisk-macOS.dmg) · [All releases](https://github.com/Perebevaska/bentodisk/releases)
+[**Download BentoDisk 1.2.2 preview for macOS (.dmg)**](https://github.com/Perebevaska/bentodisk/releases/download/v1.2.2/BentoDisk-macOS.dmg) · [All releases](https://github.com/Perebevaska/bentodisk/releases)
 
 macOS 14+ · Apple Silicon and Intel
 
-The current preview uses an ad hoc signature. macOS can block the browser-downloaded app and report that it is damaged. To try BentoDisk on that Mac, [build it locally](#build-from-source).
+**macOS can block BentoDisk when opened from the downloaded DMG.** The developer does not yet have a Developer ID Application certificate, so the app uses an ad hoc signature and has not been notarized by Apple. Gatekeeper may report it as damaged. To try BentoDisk, [build it locally](#build-from-source).
 
 ![Model browser showing Qwen variants, their sizes, and which ones are downloaded or queued on each drive.](docs/screenshots/browser-en.png)
 
@@ -38,7 +38,7 @@ BentoDisk can also find models in the library folders configured in LM Studio an
 
 ## Install
 
-Open the DMG and drag **BentoDisk** into **Applications**. Python is included. The preview is awaiting [Apple notarization](https://developer.apple.com/developer-id/).
+Build BentoDisk locally using the instructions below, then open the `.app` from the resulting DMG. Python is included.
 
 <details>
 <summary>Watch the 20-second demo</summary>
