@@ -2106,7 +2106,15 @@ struct Content: View {
 
     private var sidebar: some View {
         VStack(alignment:.leading,spacing:4) {
-            Text("Библиотека").font(.headline).padding(.horizontal,8).padding(.bottom,5)
+            HStack(spacing:8) {
+                Image(nsImage:NSApp.applicationIconImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .frame(width:24,height:24)
+                    .accessibilityHidden(true)
+                Text("Библиотека").font(.headline)
+            }.padding(.horizontal,8).padding(.bottom,5)
             SidebarItem(title:app.language.text("Браузер моделей"),symbol:"safari",selected:app.importing){app.openImport()}
             SidebarItem(title:app.language.text("Избранное"),symbol:"star",
                         selected:!app.importing && app.section == "Избранное"){openCollection("Избранное")}
@@ -2698,11 +2706,19 @@ final class Delegate:NSObject,NSApplicationDelegate,NSWindowDelegate,SPUUpdaterD
     }
     @objc func browseModels() { window.makeKeyAndOrderFront(nil); app.focusSearch() }
     @objc func showDownloads() { app.openDownloads(); window.makeKeyAndOrderFront(nil) }
+    @objc func openAbout() {
+        NSApp.orderFrontStandardAboutPanel(options:[
+            .applicationName: "BentoDisk",
+            .applicationIcon: NSApp.applicationIconImage as NSImage
+        ])
+    }
     private func configureMenu(_ language: AppLanguage) {
         let main = NSMenu()
         let appMenu = NSMenu()
         let first = main.addItem(withTitle:"",action:nil,keyEquivalent:"")
         first.submenu = appMenu
+        appMenu.addItem(withTitle:language.text("О BentoDisk"),action:#selector(openAbout),keyEquivalent:"").target = self
+        appMenu.addItem(.separator())
         appMenu.addItem(withTitle:language.text("Проверить обновления…"), action:#selector(checkForUpdates(_:)), keyEquivalent:"").target = self
         let settings = appMenu.addItem(withTitle:language.text("Настройки…"), action:#selector(openSettings), keyEquivalent:",")
         settings.target = self
@@ -2724,6 +2740,17 @@ final class Delegate:NSObject,NSApplicationDelegate,NSWindowDelegate,SPUUpdaterD
         NSApp.mainMenu = main
     }
     func applicationDidFinishLaunching(_ notification:Notification) {
+        if let url = Bundle.main.url(forResource:"BentoDisk", withExtension:"icns"),
+           let icon = NSImage(contentsOf:url) {
+            NSApp.applicationIconImage = icon
+            let tile = NSApp.dockTile
+            let view = NSImageView(frame:NSRect(origin:.zero,size:tile.size))
+            view.image = icon
+            view.imageScaling = .scaleProportionallyUpOrDown
+            view.autoresizingMask = [.width,.height]
+            tile.contentView = view
+            tile.display()
+        }
         let view = NSHostingView(rootView:Content(app:app))
         view.sizingOptions = []
         window = NSWindow(contentRect:NSRect(x:0,y:0,width:980,height:820),styleMask:[.titled,.closable,.resizable,.miniaturizable],backing:.buffered,defer:false)

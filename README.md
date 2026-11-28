@@ -6,7 +6,7 @@
 
 BentoDisk searches Hugging Face, ModelScope, LM Studio, and Ollama Library from one window. Compare model variants, see which files are already on your Mac or external drives, and download the rest to the drive you choose.
 
-[**Download BentoDisk 1.2.2 preview for macOS (.dmg)**](https://github.com/Perebevaska/bentodisk/releases/download/v1.2.2/BentoDisk-macOS.dmg) · [All releases](https://github.com/Perebevaska/bentodisk/releases)
+[**Download BentoDisk 1.2.3 preview for macOS (.dmg)**](https://github.com/Perebevaska/bentodisk/releases/download/v1.2.3/BentoDisk-macOS.dmg) · [All releases](https://github.com/Perebevaska/bentodisk/releases)
 
 macOS 14+ · Apple Silicon and Intel
 
