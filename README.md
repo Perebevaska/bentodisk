@@ -10,6 +10,8 @@ BentoDisk searches Hugging Face, ModelScope, LM Studio, and Ollama Library from 
 
 macOS 14+ · Apple Silicon and Intel
 
+The current preview uses an ad hoc signature. macOS can block the browser-downloaded app and report that it is damaged. To try BentoDisk on that Mac, [build it locally](#build-from-source).
+
 ![Model browser showing Qwen variants, their sizes, and which ones are downloaded or queued on each drive.](docs/screenshots/browser-en.png)
 
 ## From search to disk
@@ -36,7 +38,7 @@ BentoDisk can also find models in the library folders configured in LM Studio an
 
 ## Install
 
-Open the DMG and drag **BentoDisk** into **Applications**. Python is included. Preview builds use an ad hoc signature. If macOS asks you to confirm the first launch, follow [Apple’s instructions](https://support.apple.com/en-us/102445).
+Open the DMG and drag **BentoDisk** into **Applications**. Python is included. The preview is awaiting [Apple notarization](https://developer.apple.com/developer-id/).
 
 <details>
 <summary>Watch the 20-second demo</summary>
